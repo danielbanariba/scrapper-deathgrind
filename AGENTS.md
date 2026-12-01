@@ -13,7 +13,11 @@ pip install -r requirements.txt
 playwright install chromium
 python main.py
 python scripts/api_smoke_test.py
+python descargar_blogs.py --solo-catalogo
+python descargar_blogs.py --limite 3
 ```
+
+`python descargar_blogs.py` scrapes the two Honduran blogs (metalhonduras, honduraspaisdelrock; `modules/blogs.py`), writes `data/blogs_honduras.json` and downloads their Mediafire releases to the usual destination without touching DeathGrind. `--solo-catalogo` writes the catalog only; `--limite N` downloads at most N releases; `--blog` picks one blog.
 
 `python main.py` runs the full interactive pipeline and may update files under `data/`. `python scripts/api_smoke_test.py` verifies login plus the main API endpoints without downloading content.
 

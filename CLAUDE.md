@@ -36,6 +36,17 @@ python main.py
 
 Interactive prompts ask for: disc types, headless mode, resume vs clean start. No CLI flags.
 
+Honduran blogs (metalhonduras, honduraspaisdelrock; Blogger JSON feeds, Mediafire links, no DeathGrind login) into the same destination (`modules/blogs.py`):
+
+```bash
+python descargar_blogs.py --solo-catalogo   # writes data/blogs_honduras.json (every post, decision, reason); downloads nothing
+python descargar_blogs.py --limite 3        # at most 3 releases; --blog metalhonduras|honduraspaisdelrock for one blog
+```
+
+It skips compilations, posts without Mediafire, all-non-rock genres, published or queued albums and blacklisted bands. The post id `blogger:<blog>:<id>` in `data/descargados.txt` prevents a second download; a post whose links are all parts ("parte 1", "parte 2") is merged into one folder.
+
+Only 34 of the 278 blog releases carry a year in their title, and click-auto-editor's `buscar` sorts the queue by year with yearless albums last (behind ~4,400). A downloaded release without a year takes the year most of its tracks carry in their tags (`ffprobe`) into its folder name. A release with no image file and no art embedded in its audio gets the post's first image (asked at 1600 px) as `cover.*`: without a cover the service cannot show the album.
+
 ## Tests
 
 ```bash
@@ -131,6 +142,7 @@ Auth headers: x-csrf-token, x-uuid, Cookie (authToken, csrfToken)
 | `data/fallidos_bandas.txt`       | Yes      | Posts with broken links (auto-expires 30 days)               |
 | `data/mega_pendientes.json`      | Yes      | Mega downloads deferred due to rate limiting                 |
 | `data/mega_cooldown.txt`         | Yes      | Mega cooldown timestamp                                      |
+| `data/blogs_honduras.json`       | Yes      | Catalog of every blog post with its decision and reason (`descargar_blogs.py`) |
 | `data/repertorio.json`           | No       | Cleaned each run — intermediate pipeline data                |
 | `data/repertorio_filtrado.json`  | No       | Cleaned each run                                             |
 | `data/repertorio_con_links.json` | No       | Cleaned each run                                             |
