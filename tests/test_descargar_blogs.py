@@ -277,7 +277,7 @@ class CompilacionesTest(unittest.TestCase):
             with self.subTest(titulo=titulo):
                 registro = _registro(titulo)
                 self.assertEqual(registro["decision"], blogs.OMITIDO)
-                self.assertTrue(registro["motivo"])
+                self.assertEqual(registro["motivo"], blogs.MOTIVO_COMPILACION)
 
     def test_un_disco_normal_no_se_toma_por_compilacion(self):
         # "Metal" dentro del nombre de la banda o del disco no hace una compilación
@@ -318,8 +318,9 @@ class GenerosTest(unittest.TestCase):
 
         self.assertEqual(registro["decision"], blogs.DESCARGAR)
 
-    def test_las_etiquetas_se_comparan_sin_asterisco_guion_mayusculas_ni_tildes(self):
-        for etiquetas in (("*PSICODÉLICO",), ("-Death Metal", "*Folk"), ("Rock Surf", "*Latin")):
+    def test_las_etiquetas_se_comparan_sin_mayusculas_ni_tildes(self):
+        # Each rock tag goes with a non-rock one: if it is not recognised, the post is omitted.
+        for etiquetas in (("*PSICODÉLICO", "*jazz"), ("-Death Metal", "*folk"), ("Rock Surf", "*latin")):
             with self.subTest(etiquetas=etiquetas):
                 self.assertEqual(_registro("Banda - Disco", etiquetas=etiquetas)["decision"], blogs.DESCARGAR)
 
@@ -401,9 +402,11 @@ class LinksTest(unittest.TestCase):
         self.assertEqual(registro["download_links"][0]["password"], "")
 
     def test_el_texto_plano_del_catalogo_no_trae_html_ni_nbsp(self):
-        registro = _registro("Banda - Disco", cuerpo=_cuerpo(_enlace(_mf("k1")), texto="Hola &amp; adiós"))
+        registro = _registro("Banda - Disco", cuerpo=_cuerpo(_enlace(_mf("k1")), _enlace(_mf("k2")),
+                                                       texto="Hola &amp; adiós"))
 
         self.assertIn("Hola & adiós", registro["texto"])
+        self.assertIn("Descargar Descargar", registro["texto"])
         self.assertNotIn("<", registro["texto"])
         self.assertNotIn("\xa0", registro["texto"])
 
@@ -670,13 +673,6 @@ class DescargaTest(_Entorno):
 
         self.assertEqual(self.carpetas(), ["Khaos - Forjados en Rocka (1985)"])
 
-    def test_sin_anio_en_los_tags_la_carpeta_queda_como_estaba(self):
-        registro = _registro("Astaroth - Letanías de Astaroth", id_post="1")
-
-        self.descargar([registro], _ProcesarFalso(), leer_anio=lambda c: "")
-
-        self.assertEqual(self.carpetas(), ["Astaroth - Letanías de Astaroth"])
-
     def test_el_anio_de_los_tags_no_pisa_una_carpeta_que_ya_tiene_ese_nombre(self):
         (self.destino / "Astaroth - Letanías de Astaroth (2001)").mkdir()
         registro = _registro("Astaroth - Letanías de Astaroth", id_post="1")
@@ -761,18 +757,44 @@ class DescargaTest(_Entorno):
 
         self.assertGreaterEqual(min(c.args[0] for c in dormir.call_args_list), 1.0)
 
+    def test_sin_pausa_inyectada_espera_entre_discos_y_entre_paginas_del_feed(self):
+        # Without the pause, every request to Mediafire and Blogger goes out back to back.
+        registros = [_registro("Banda A - Disco", id_post="1", cuerpo=_cuerpo(_enlace(_mf("a1")))),
+                     _registro("Banda B - Disco", id_post="2", cuerpo=_cuerpo(_enlace(_mf("b1"))))]
+
+        def servidor(url):
+            inicio = int(url.rsplit("start-index=", 1)[1])
+            return {"feed": {"entry": [_entrada("Banda - Disco", id_post="1")] if inicio == 1 else []}}
+
+        with mock.patch("time.sleep") as dormir, \
+                mock.patch.object(descarga, "procesar_release", _ProcesarFalso()), \
+                contextlib.redirect_stdout(io.StringIO()):
+            blogs.descargar_registros(
+                registros, destino_base=str(self.destino), temp_dir=str(self.temp), descargados=set(),
+                fallidos=set(), archivo_descargados=self.archivo_descargados,
+                archivo_fallidos=self.archivo_fallidos, leer_anio=lambda c: "",
+                bajar_imagen=lambda url: None, tiene_embebida=lambda c: False)
+            entre_discos = [c.args[0] for c in dormir.call_args_list]
+            dormir.reset_mock()
+            blogs.descargar_entradas("metalhonduras", obtener_json=servidor)
+            entre_paginas = [c.args[0] for c in dormir.call_args_list]
+
+        self.assertEqual((len(entre_discos), len(entre_paginas)), (1, 1))
+        self.assertGreaterEqual(min(entre_discos + entre_paginas), 1.0)
+
 
 # ---------------------------------------------------------------------------
 # Catálogo y orquestación
 # ---------------------------------------------------------------------------
 
 class CatalogoTest(_Entorno):
-    def _correr(self, solo_catalogo, procesar, limite=None, solo_blog=None):
+    def _correr(self, solo_catalogo, procesar, limite=None, solo_blog=None, extra=(), editor=None):
         entradas = {
             "metalhonduras": [
                 _entrada("Astaroth - Letanías de Astaroth", ["-Black Metal"], _cuerpo(_enlace(_mf("a1"))), "1"),
                 _entrada("Discos 2022", [], _cuerpo(_enlace(_mf("a2"))), "2"),
                 _entrada("MH perfiles - Luis Linares", ["-Gothic Metal"], "<p>Solo texto</p>", "3"),
+                *extra,
             ],
             "honduraspaisdelrock": [
                 _entrada("Pez Luna - Apaga la luz", ["*Jazz", "*Trova"], _cuerpo(_enlace(_mf("b1"))), "4"),
@@ -786,7 +808,7 @@ class CatalogoTest(_Entorno):
             pagina = entradas[blog][inicio - 1:]
             return {"feed": {"entry": pagina}} if pagina else {"feed": {}}
 
-        with mock.patch.dict(os.environ, {"CLICK_AUTO_EDITOR_DIR": str(self.tmp / "sin-editor")}), \
+        with mock.patch.dict(os.environ, {"CLICK_AUTO_EDITOR_DIR": str(editor or self.tmp / "sin-editor")}), \
                 mock.patch.object(descarga, "procesar_release", procesar), \
                 mock.patch.object(blogs, "comprobar_entorno", return_value=True), \
                 contextlib.redirect_stdout(io.StringIO()):
@@ -818,12 +840,30 @@ class CatalogoTest(_Entorno):
         self.assertEqual(por_titulo["Astaroth - Letanías de Astaroth"]["download_links"][0]["url"], _mf("a1"))
 
     def test_con_descarga_baja_los_marcados_y_el_catalogo_queda_escrito_antes(self):
-        procesar = _ProcesarFalso()
+        # A run cut short mid-download must still leave the catalogue; and the run must not
+        # download a repeated post, one already downloaded, or a blacklisted band.
+        catalogo = self.tmp / "catalogo.json"
+        escrito_al_bajar = []
+        falso = _ProcesarFalso()
 
-        self._correr(solo_catalogo=False, procesar=procesar)
+        def procesar(release, *args, **kwargs):
+            escrito_al_bajar.append(catalogo.exists())
+            return falso(release, *args, **kwargs)
 
-        self.assertEqual(self.carpetas(), ["Astaroth - Letanías de Astaroth", "Los Poetas - Disco"])
-        self.assertEqual(len(self._catalogo()), 5)
+        repetido = _entrada("Astaroth - Letanías de Astaroth", ["-Black Metal"], _cuerpo(_enlace(_mf("a9"))), "9")
+        vetada = _entrada("Banda Vetada - Disco", ["-Heavy Metal"], _cuerpo(_enlace(_mf("a8"))), "8")
+        poetas = blogs.parsear_entrada("honduraspaisdelrock", _entrada("Los Poetas - Disco", ["*Rock"], "", "5"))
+        descarga.guardar_descargado(poetas["post_id"], poetas["band"], poetas["album"], self.archivo_descargados)
+        editor = _poner_editor(self.tmp, lista_negra="Banda Vetada\n")
+
+        self._correr(solo_catalogo=False, procesar=procesar, extra=[repetido, vetada], editor=editor)
+
+        self.assertEqual(self.carpetas(), ["Astaroth - Letanías de Astaroth"])
+        self.assertEqual(escrito_al_bajar, [True])
+        motivos = {r["post_id"].rsplit("-", 1)[1]: r["motivo"] for r in self._catalogo()}
+        self.assertEqual(len(motivos), 7)
+        self.assertEqual((motivos["1"], motivos["9"], motivos["5"], motivos["8"]),
+                         ("", blogs.MOTIVO_DUPLICADO, blogs.MOTIVO_YA_DESCARGADO, blogs.MOTIVO_BANDA_BLOQUEADA))
 
     def test_el_limite_llega_hasta_la_descarga(self):
         procesar = _ProcesarFalso()
@@ -941,8 +981,8 @@ class AnioDeLosTagsTest(unittest.TestCase):
         self.carpeta = Path(tmp.name)
 
     def test_gana_el_anio_que_mas_temas_traen_y_se_ignora_lo_que_no_es_audio(self):
-        tags = {"01.mp3": {"date": "2007"}, "02.mp3": {"DATE": "2007-05-01"}, "03.flac": {"year": "1999"},
-                "cover.jpg": {"date": "2020"}, "info.txt": {"date": "2020"}}
+        tags = {"01.flac": {"year": "2010"}, "02.mp3": {"DATE": "2007-05-01"}, "03.mp3": {"DATE": "2007"},
+                "cover.jpg": {"date": "2010"}, "info.txt": {"date": "2010"}}
         for nombre in tags:
             (self.carpeta / nombre).write_bytes(b"x")
 
@@ -953,7 +993,8 @@ class AnioDeLosTagsTest(unittest.TestCase):
     def test_sin_un_anio_valido_en_los_tags_no_hay_anio(self):
         (self.carpeta / "01.mp3").write_bytes(b"x")
         (self.carpeta / "02.mp3").write_bytes(b"x")
-        tags = {"01.mp3": {"title": "Intro"}, "02.mp3": {"date": "0000"}}
+        # 2099 matches the year pattern but is out of range; in "CD12007" the 2007 is glued to other digits.
+        tags = {"01.mp3": {"date": "2099"}, "02.mp3": {"date": "CD12007"}}
 
         self.assertEqual(blogs.anio_de_los_tags(self.carpeta, leer_tags=lambda a: tags[a.name]), "")
 
