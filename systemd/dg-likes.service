@@ -1,0 +1,15 @@
+# Install: cp systemd/dg-likes.* ~/.config/systemd/user/ && systemctl --user daemon-reload
+#          systemctl --user enable --now dg-likes.timer
+[Unit]
+Description=DeathGrind: slow likes on the posts of albums already on the channel (download credits)
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Desktop/scrapper-deathgrind
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# The user manager has no network-online.target: wait up to 10 min for DNS
+ExecStartPre=/usr/bin/timeout 600 /bin/sh -c 'until getent hosts deathgrind.club >/dev/null; do sleep 10; done'
+ExecStart=%h/Desktop/scrapper-deathgrind/env/bin/python scripts/likes_automaticos.py
+# A oneshot's start timeout covers the whole run: 150 likes 45-120 s apart take about 3.5 h
+TimeoutStartSec=8h
+Nice=10

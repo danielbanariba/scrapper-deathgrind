@@ -10,3 +10,4 @@ lista.env
 .env
 data/bandas_completo.csv
 data/bandas_completo.json
+data/.likes_automaticos.lock

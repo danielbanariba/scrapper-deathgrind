@@ -1,0 +1,11 @@
+[Unit]
+Description=DeathGrind: automatic likes once a day
+
+[Timer]
+OnCalendar=*-*-* 10:00
+RandomizedDelaySec=2h
+# A day the computer was off at that time runs when it starts
+Persistent=true
+
+[Install]
+WantedBy=timers.target
