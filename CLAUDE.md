@@ -47,6 +47,15 @@ It skips compilations, posts without Mediafire, all-non-rock genres, published o
 
 Only 34 of the 278 blog releases carry a year in their title, and click-auto-editor's `buscar` sorts the queue by year with yearless albums last (behind ~4,400). A downloaded release without a year takes the year most of its tracks carry in their tags (`ffprobe`) into its folder name. A release with no image file and no art embedded in its audio gets the post's first image (asked at 1600 px) as `cover.*`: without a cover the service cannot show the album.
 
+Download credits come from likes on the posts of albums already on the channel (one credit each):
+
+```bash
+python scripts/likes_automaticos.py         # likes them through the API, slowly; --tope N likes a day (default 150)
+python scripts/likes_a_mano.py              # opens each post in Brave and waits for a 👍 given by hand
+```
+
+`systemd/dg-likes.timer` runs the automatic one once a day around 10:00-12:00, or at startup when the computer was off then; the install lines are at the top of `systemd/dg-likes.service`. It waits 45-120 s at random between likes and stops at the daily cap, counting the likes another run gave today. It never removes a like. A 429 waits and retries; a 401 or 419 logs in again, at most 3 times a run; any other answer stops the run with exit code 1, so the unit shows as failed (`journalctl --user -u dg-likes`). A lock file keeps a second run from starting.
+
 ## Tests
 
 ```bash
@@ -120,8 +129,11 @@ Endpoints:
   GET  /posts/filter?genres={id}&offset={page} - List posts by genre
   GET  /posts/{id}/links       - Get download links for a post
   GET  /bands/{id}/discography - Get band's discography
+  GET  /posts/{id}            - A post; `post.myReactions` holds the account's 👍
+  POST /posts/{id}/likes      - Like a post, body {"reaction": "👍"}; 201 with the new downloadCredits
 
 Auth headers: x-csrf-token, x-uuid, Cookie (authToken, csrfToken)
+A POST after login needs the csrfToken of the home page's window.__USER_DATA__; the cookie one gets 419.
 ```
 
 ## Configuration Files
@@ -143,6 +155,7 @@ Auth headers: x-csrf-token, x-uuid, Cookie (authToken, csrfToken)
 | `data/mega_pendientes.json`      | Yes      | Mega downloads deferred due to rate limiting                 |
 | `data/mega_cooldown.txt`         | Yes      | Mega cooldown timestamp                                      |
 | `data/blogs_honduras.json`       | Yes      | Catalog of every blog post with its decision and reason (`descargar_blogs.py`) |
+| `data/likes_dados.txt`           | Yes      | Posts liked by the account (`post_id\|band\|album\|origin\|date`; origin `ventana`, `api` or `ya_estaba`) |
 | `data/repertorio.json`           | No       | Cleaned each run — intermediate pipeline data                |
 | `data/repertorio_filtrado.json`  | No       | Cleaned each run                                             |
 | `data/repertorio_con_links.json` | No       | Cleaned each run                                             |
